@@ -17,7 +17,7 @@ It works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 - **Right-click** a page → *Crawl this page*; select text → *Crawl selected text*; right-click a link → *Crawl linked page or PDF*.
 - **Shortcut:** `Alt+Shift+C` crawls the current tab.
 
-While Claude reads, a big dark-blue alien spider crawls over the page, boxing numbers and spinning a web between them. When the report is back it runs to each key fact on the page and labels it, then your Google Doc opens. (For PDFs and files, it crawls the progress tab instead.) Click the × on the Crawler bubble to hide it.
+While Claude reads, a dark-blue long-legged spider crawls down the page (the page scrolls with it), boxing numbers and spinning a web between them. When the report is back it runs to each key fact on the page and labels it, then your Google Doc opens. (For PDFs and files, it crawls the progress tab instead.) Click the × on the Crawler bubble to hide it.
 
 ## One-time setup (about 10 minutes)
 
