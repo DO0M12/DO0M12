@@ -10,9 +10,33 @@
   const JOINT = "#18b8d9";
   const WEB = "224,36,94";
   const BOX_COLORS = ["#e0245e", "#18b8d9", "#2f5bea"];
-  const FOLLOW_LINE = 0.55;   // keep the spider at about this height on screen
-  const CRAWL_SPEED = 190;    // px/s
-  const TOUR_SPEED = 320;
+  const FOLLOW_LINE = 0.45;   // keep the spider at about this height on screen
+  const CRAWL_SPEED = 400;    // px/s
+  const TOUR_SPEED = 560;
+
+  // Many sites scroll an inner panel instead of the window; find whichever
+  // element actually scrolls the content and drive that.
+  let scroller = null; // null = the window
+  function findScroller() {
+    const se = document.scrollingElement || document.documentElement;
+    const hidden = (el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY);
+    if (se.scrollHeight - innerHeight > 40 && !hidden(document.documentElement) && !hidden(document.body)) return null;
+    let best = null, bestArea = 0;
+    for (const el of document.querySelectorAll("body *")) {
+      if (el.scrollHeight - el.clientHeight < 80 || el.clientHeight < innerHeight * 0.3) continue;
+      if (!/auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) continue;
+      const r = el.getBoundingClientRect();
+      const area = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) *
+                   Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      if (area > bestArea) { best = el; bestArea = area; }
+    }
+    return best;
+  }
+  const sTop = () => (scroller ? scroller.scrollTop : window.scrollY);
+  const sMax = () => (scroller ? scroller.scrollHeight - scroller.clientHeight
+                               : document.documentElement.scrollHeight - innerHeight);
+  const sBy = (d) => (scroller ? (scroller.scrollTop += d) : window.scrollBy(0, d));
+  const sTo = (y) => (scroller ? (scroller.scrollTop = y) : window.scrollTo(0, y));
 
   let canvas, ctx, dpr = 1, raf = 0, running = false;
   let ui, statusEl, actionEl;
@@ -65,7 +89,7 @@
     const busy = [0, 1].map((g) => legs.some((l) => l.group === g && l.t < 1));
     for (const leg of legs) {
       if (leg.t < 1) {
-        leg.t = Math.min(1, leg.t + dt / 0.2);
+        leg.t = Math.min(1, leg.t + dt / 0.12);
         const e = leg.t < 0.5 ? 2 * leg.t * leg.t : 1 - Math.pow(-2 * leg.t + 2, 2) / 2;
         leg.foot = { x: leg.from.x + (leg.to.x - leg.from.x) * e, y: leg.from.y + (leg.to.y - leg.from.y) * e };
         leg.lift = Math.sin(leg.t * Math.PI);
@@ -76,7 +100,7 @@
       const d = Math.hypot(leg.foot.x - rest.x, leg.foot.y - rest.y);
       if (d > leg.reach * 0.28 && !busy[1 - leg.group]) {
         leg.from = leg.foot;
-        leg.to = restFoot(leg, Math.min(60, body.speed * 0.35));
+        leg.to = restFoot(leg, Math.min(110, body.speed * 0.3));
         leg.t = 0;
         busy[leg.group] = true;
       }
@@ -245,7 +269,7 @@
   }
 
   function drawWebAndBoxes(now) {
-    const sx = window.scrollX, sy = window.scrollY;
+    const sx = window.scrollX, sy = sTop();
     ctx.lineWidth = 1.6;
     for (let i = 1; i < visited.length; i++) {
       const a = visited[i - 1], b = visited[i];
@@ -325,7 +349,7 @@
       while ((m = re.exec(node.nodeValue)) && out.length < 400) {
         const rect = rectOf(node, m.index, m.index + m[0].length);
         if (!rect || rect.top + rect.height / 2 < top || rect.bottom > bottom || rect.left < 20 || rect.right > innerWidth - 20) continue;
-        const key = Math.round(rect.left + scrollX) + ":" + Math.round(rect.top + scrollY);
+        const key = Math.round(rect.left + scrollX) + ":" + Math.round(rect.top + sTop());
         if (seen.has(key)) continue;
         out.push({ rect, key, isNum: /\d/.test(m[0]) });
       }
@@ -335,8 +359,8 @@
   function toTarget(rect, key, label) {
     return {
       x: rect.left + scrollX + rect.width / 2,
-      y: rect.top + scrollY + rect.height / 2,
-      rect: { x: rect.left + scrollX, y: rect.top + scrollY, w: rect.width, h: rect.height },
+      y: rect.top + sTop() + rect.height / 2,
+      rect: { x: rect.left + scrollX, y: rect.top + sTop(), w: rect.width, h: rect.height },
       key, label,
       color: label ? "#e0245e" : BOX_COLORS[boxes.length % BOX_COLORS.length],
     };
@@ -349,7 +373,7 @@
       const down = cy - body.y;
       const side = Math.abs(cx - body.x);
       // Small steady steps down, a little sideways drift, numbers preferred.
-      const score = (c.isNum ? 2.5 : 1) * (0.7 + Math.random() * 0.6) / (Math.abs(down - 70) + side * 0.6 + 20);
+      const score = (c.isNum ? 2.5 : 1) * (0.7 + Math.random() * 0.6) / (Math.abs(down - 170) + side * 0.8 + 20);
       return { c, score };
     }).sort((a, b) => b.score - a.score)[0].c;
     return toTarget(best.rect, best.key);
@@ -370,7 +394,6 @@
   }
 
   // ---------- movement ----------
-  const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
 
   // Scroll the page under the spider as it walks down, carrying the spider and
   // its planted feet with the content so it stays on the same spot of the page.
@@ -385,9 +408,9 @@
   function follow() {
     const line = innerHeight * FOLLOW_LINE;
     if (body.y <= line) return;
-    const before = window.scrollY;
-    window.scrollBy(0, body.y - line);
-    const d = window.scrollY - before;
+    const before = sTop();
+    sBy(body.y - line);
+    const d = sTop() - before;
     if (d > 0) shiftSpider(d);
   }
 
@@ -405,8 +428,9 @@
     target = pickBelow();
     if (!target) {
       // Nothing below on screen: keep walking straight down (the page follows).
-      if (scrollY < maxScroll() - 2 || body.y < innerHeight - 120) {
-        target = { x: body.x + scrollX, y: body.y + scrollY + 90, rect: null };
+      if (sMax() < 5) scroller = findScroller(); // page may have loaded more content
+      if (sTop() < sMax() - 2 || body.y < innerHeight - 120) {
+        target = { x: body.x + scrollX, y: body.y + sTop() + 140, rect: null };
       } else {
         mode = "idle"; // reached the end of the page
       }
@@ -418,7 +442,7 @@
     lastTime = now;
     if (!target && now > pauseUntil) nextTarget();
     if (target && now > pauseUntil) {
-      const tx = target.x - scrollX, ty = target.y - scrollY;
+      const tx = target.x - scrollX, ty = target.y - sTop();
       const dx = tx - body.x, dy = ty - body.y;
       const d = Math.hypot(dx, dy);
       if (d < 6) {
@@ -432,7 +456,7 @@
         }
         strike = 0.0001;
         strikeAt = { x: tx, y: ty };
-        pauseUntil = now + (target.label ? 1000 : 300 + Math.random() * 450);
+        pauseUntil = now + (target.label ? 700 : 40 + Math.random() * 100);
         target = null;
       } else {
         const want = Math.atan2(dy, dx);
@@ -441,7 +465,7 @@
         while (da < -Math.PI) da += 2 * Math.PI;
         body.a += Math.max(-1, Math.min(1, da)) * dt * 5;
         // Scuttle in bursts: sudden dashes, then a near-freeze.
-        const burst = 0.35 + 1.15 * Math.max(0, Math.sin(now / 1000 * 4.2)) ** 2;
+        const burst = 0.75 + 0.85 * Math.max(0, Math.sin(now / 1000 * 5)) ** 2;
         const max = (mode === "tour" ? TOUR_SPEED : CRAWL_SPEED) * burst;
         body.speed += (Math.min(max, d * 3) - body.speed) * Math.min(1, dt * 5);
         body.x += Math.cos(want) * body.speed * dt;
@@ -452,7 +476,7 @@
     }
     follow();
     if (strike > 0) {
-      strike += dt / 0.28;
+      strike += dt / 0.18;
       if (strike >= 1) strike = 0;
     }
     updateLegs(dt);
@@ -507,7 +531,8 @@
     start() {
       if (running) return;
       if (!canvas) mount();
-      window.scrollTo(0, 0); // start at the top and crawl down from there
+      scroller = findScroller();
+      sTo(0); // start at the top and crawl down from there
       makeLegs();
       body.x = Math.min(innerWidth - 220, Math.max(220, innerWidth * 0.4));
       body.y = 60;
@@ -537,9 +562,9 @@
         api.status(savedMsg);
         return Promise.resolve(0);
       }
-      window.scrollTo(0, Math.max(0, queue[0].y - 140));
+      sTo(Math.max(0, queue[0].y - 140));
       body.x = queue[0].x - scrollX;
-      body.y = Math.max(40, queue[0].y - scrollY - 90);
+      body.y = Math.max(40, queue[0].y - sTop() - 90);
       body.a = Math.PI / 2;
       for (const leg of legs) { leg.foot = null; leg.t = 1; }
       mode = "tour";
