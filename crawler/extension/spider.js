@@ -8,7 +8,8 @@
   const NAVY = "#0b1d5c";
   const BLUE = "#1f45b5";
   const BOX_COLORS = ["#e0245e", "#18b8d9", "#2f5bea"];
-  const SCALE = 1.5;
+  const SCALE = 2.3;
+  const GLOW = "#5ff0ff";
 
   let canvas, ctx, dpr = 1, raf = 0, running = false;
   let ui, statusEl, actionEl;
@@ -31,7 +32,7 @@
   function makeLegs() {
     legs = [];
     const spec = [ // [hip angle (rad, body frame), rest foot angle, rest reach]
-      [0.45, 0.7, 36], [0.85, 1.2, 38], [1.6, 1.95, 36], [2.15, 2.5, 40],
+      [0.5, 0.55, 46], [0.95, 1.15, 50], [1.55, 1.9, 48], [2.1, 2.45, 54],
     ];
     for (const side of [1, -1]) {
       spec.forEach(([ha, fa, reach], i) => {
@@ -45,7 +46,7 @@
   }
   const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
   function hipPos(leg) {
-    const p = rot(Math.cos(leg.hipA) * 7 * SCALE, Math.sin(leg.hipA) * 5 * SCALE, body.a);
+    const p = rot(Math.cos(leg.hipA) * 6 * SCALE + 3 * SCALE, Math.sin(leg.hipA) * 8 * SCALE, body.a);
     return { x: body.x + p.x, y: body.y + p.y };
   }
   function restFoot(leg, lead = 0) {
@@ -68,7 +69,7 @@
       leg.lift = 0;
       const rest = restFoot(leg);
       const d = Math.hypot(leg.foot.x - rest.x, leg.foot.y - rest.y);
-      if (d > 16 * SCALE && !groupBusy[1 - leg.group] && (!stepping || groupBusy[leg.group])) {
+      if (d > 20 * SCALE && !groupBusy[1 - leg.group] && (!stepping || groupBusy[leg.group])) {
         leg.from = leg.foot;
         leg.to = restFoot(leg, Math.min(14, body.speed * 0.12) * SCALE);
         leg.t = 0;
@@ -85,79 +86,208 @@
   }
 
   // ---------- drawing ----------
+  function line(a, b, w, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  function spike(at, dir, len, w) {
+    const nx = Math.cos(dir), ny = Math.sin(dir), px = -ny, py = nx;
+    ctx.beginPath();
+    ctx.moveTo(at.x + px * w, at.y + py * w);
+    ctx.lineTo(at.x + nx * len, at.y + ny * len);
+    ctx.lineTo(at.x - px * w, at.y - py * w);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawLeg(leg, t) {
+    const h = hipPos(leg);
+    const side = Math.sign(leg.hipA) || 1;
+    const lift = (leg.lift || 0) * 9 * SCALE * 0.4;
+    // Short coxa juts straight out, then femur + tibia solved by IK.
+    const ca = body.a + leg.hipA;
+    const c = { x: h.x + Math.cos(ca) * 6 * SCALE, y: h.y + Math.sin(ca) * 6 * SCALE - lift * 0.3 };
+    const f = { x: leg.foot.x, y: leg.foot.y - lift * 0.5 };
+    const len = leg.reach * 0.56;
+    const k0 = knee(c, f, len, len * 0.95, -side);
+    const k = { x: k0.x, y: k0.y - lift };
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    // dark limb, then a thin sheen on top
+    line(h, c, 4.2 * SCALE, NAVY);
+    line(c, k, 3.4 * SCALE, NAVY);
+    line(k, f, 2.2 * SCALE, NAVY);
+    line(c, k, 1 * SCALE, "rgba(80,130,255,0.55)");
+    line(k, f, 0.7 * SCALE, "rgba(80,130,255,0.45)");
+    // knee spike pointing away from the body
+    ctx.fillStyle = NAVY;
+    const out = Math.atan2(k.y - body.y, k.x - body.x);
+    spike(k, out - 0.6 * side, 7 * SCALE, 1.6 * SCALE);
+    // hooked claw at the foot
+    const fa = Math.atan2(f.y - k.y, f.x - k.x);
+    ctx.strokeStyle = NAVY;
+    ctx.lineWidth = 1.6 * SCALE;
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y);
+    ctx.quadraticCurveTo(
+      f.x + Math.cos(fa) * 6 * SCALE, f.y + Math.sin(fa) * 6 * SCALE,
+      f.x + Math.cos(fa + 1.6 * side) * 5 * SCALE, f.y + Math.sin(fa + 1.6 * side) * 5 * SCALE);
+    ctx.stroke();
+    // glowing joint
+    ctx.fillStyle = GLOW;
+    ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 4 + leg.hipA * 3);
+    ctx.beginPath();
+    ctx.arc(k.x, k.y, 1.4 * SCALE, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   function drawSpider() {
+    const t = performance.now() / 1000;
+    const S = SCALE;
     ctx.save();
     // shadow
-    ctx.fillStyle = "rgba(0,0,30,0.18)";
+    ctx.fillStyle = "rgba(0,0,30,0.2)";
     ctx.beginPath();
-    ctx.ellipse(body.x + 4, body.y + 6, 16 * SCALE, 11 * SCALE, body.a, 0, Math.PI * 2);
+    ctx.ellipse(body.x + 6, body.y + 10, 26 * S, 14 * S, body.a, 0, Math.PI * 2);
     ctx.fill();
 
-    for (const leg of legs) {
-      const h = hipPos(leg);
-      const f = leg.foot;
-      const side = Math.sign(leg.hipA) || 1;
-      const len = leg.reach * 0.6;
-      const k = knee(h, f, len, len, -side);
-      const lift = (leg.lift || 0) * 5;
-      ctx.strokeStyle = NAVY;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = 3.2 * SCALE;
-      ctx.beginPath();
-      ctx.moveTo(h.x, h.y);
-      ctx.lineTo(k.x, k.y - lift);
-      ctx.stroke();
-      ctx.lineWidth = 2.2 * SCALE;
-      ctx.beginPath();
-      ctx.moveTo(k.x, k.y - lift);
-      ctx.lineTo(f.x, f.y - lift * 0.4);
-      ctx.stroke();
-      ctx.fillStyle = BLUE;
-      ctx.beginPath();
-      ctx.arc(k.x, k.y - lift, 1.8 * SCALE, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    for (const leg of legs) drawLeg(leg, t);
 
     ctx.translate(body.x, body.y);
     ctx.rotate(body.a);
-    // abdomen
-    let g = ctx.createRadialGradient(-14 * SCALE, -3 * SCALE, 1, -12 * SCALE, 0, 14 * SCALE);
-    g.addColorStop(0, "#3a63d8");
-    g.addColorStop(0.45, BLUE);
-    g.addColorStop(1, NAVY);
-    ctx.fillStyle = g;
+
+    // tail stinger curling behind the abdomen
+    ctx.strokeStyle = NAVY;
+    ctx.lineCap = "round";
+    const sway = Math.sin(t * 2.2) * 3 * S;
+    ctx.lineWidth = 4 * S;
     ctx.beginPath();
-    ctx.ellipse(-13 * SCALE, 0, 13 * SCALE, 10 * SCALE, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // markings
-    ctx.strokeStyle = "rgba(120,170,255,0.55)";
-    ctx.lineWidth = 1.2 * SCALE;
-    ctx.beginPath();
-    ctx.moveTo(-6 * SCALE, 0);
-    ctx.lineTo(-20 * SCALE, 0);
-    ctx.moveTo(-10 * SCALE, -4 * SCALE);
-    ctx.lineTo(-15 * SCALE, 0);
-    ctx.lineTo(-10 * SCALE, 4 * SCALE);
+    ctx.moveTo(-30 * S, 0);
+    ctx.bezierCurveTo(-40 * S, sway, -44 * S, -8 * S + sway, -38 * S, -14 * S + sway);
     ctx.stroke();
-    // cephalothorax
-    g = ctx.createRadialGradient(4 * SCALE, -2 * SCALE, 1, 3 * SCALE, 0, 9 * SCALE);
-    g.addColorStop(0, "#4570e6");
-    g.addColorStop(1, NAVY);
+    ctx.fillStyle = GLOW;
+    ctx.shadowColor = GLOW;
+    ctx.shadowBlur = 10;
+    spike({ x: -38 * S, y: -14 * S + sway }, -0.6, 6 * S, 1.6 * S);
+    ctx.shadowBlur = 0;
+
+    // abdomen: elongated, segmented, with a faint cyan aura
+    ctx.shadowColor = "rgba(95,240,255,0.55)";
+    ctx.shadowBlur = 18;
+    let g = ctx.createRadialGradient(-18 * S, -5 * S, 1, -16 * S, 0, 18 * S);
+    g.addColorStop(0, "#2f5fe0");
+    g.addColorStop(0.5, "#14308f");
+    g.addColorStop(1, "#060f38");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(3 * SCALE, 0, 8.5 * SCALE, 7 * SCALE, 0, 0, Math.PI * 2);
+    ctx.moveTo(-4 * S, 0);
+    ctx.bezierCurveTo(-6 * S, -14 * S, -28 * S, -15 * S, -33 * S, 0);
+    ctx.bezierCurveTo(-28 * S, 15 * S, -6 * S, 14 * S, -4 * S, 0);
     ctx.fill();
-    // fangs + eyes
-    ctx.fillStyle = NAVY;
-    ctx.beginPath();
-    ctx.ellipse(11.5 * SCALE, -2 * SCALE, 2.2 * SCALE, 1.2 * SCALE, 0.3, 0, Math.PI * 2);
-    ctx.ellipse(11.5 * SCALE, 2 * SCALE, 2.2 * SCALE, 1.2 * SCALE, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#9fd8ff";
-    for (const [ex, ey, r] of [[8, -2.4, 1.3], [8, 2.4, 1.3], [6, -4.2, 0.9], [6, 4.2, 0.9]]) {
+    ctx.shadowBlur = 0;
+    // segment ridges
+    ctx.strokeStyle = "rgba(110,160,255,0.35)";
+    ctx.lineWidth = 0.9 * S;
+    for (const x of [-10, -15, -20, -25]) {
+      const hh = x === -25 ? 8 : 11;
       ctx.beginPath();
-      ctx.arc(ex * SCALE, ey * SCALE, r * SCALE, 0, Math.PI * 2);
+      ctx.moveTo(x * S, -hh * S);
+      ctx.quadraticCurveTo((x - 3) * S, 0, x * S, hh * S);
+      ctx.stroke();
+    }
+    // dorsal spines along both flanks
+    ctx.fillStyle = "#060f38";
+    for (const [x, y, d] of [[-9, -11, -1.9], [-15, -12.5, -1.8], [-21, -12, -1.7], [-27, -9, -1.5],
+                             [-9, 11, 1.9], [-15, 12.5, 1.8], [-21, 12, 1.7], [-27, 9, 1.5]]) {
+      spike({ x: x * S, y: y * S }, d + Math.PI / 2 * 0, 5 * S, 1.4 * S);
+    }
+    // pulsing bioluminescent spots
+    ctx.fillStyle = GLOW;
+    ctx.shadowColor = GLOW;
+    ctx.shadowBlur = 12;
+    [[-12, -4], [-12, 4], [-18, -5], [-18, 5], [-24, -3], [-24, 3], [-28, 0]].forEach(([x, y], i) => {
+      ctx.globalAlpha = 0.45 + 0.5 * Math.sin(t * 3 - i * 0.7) ** 2;
+      ctx.beginPath();
+      ctx.arc(x * S, y * S, 1.5 * S, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+
+    // cephalothorax: angular armored plate
+    g = ctx.createLinearGradient(-4 * S, -10 * S, 14 * S, 10 * S);
+    g.addColorStop(0, "#2a55d0");
+    g.addColorStop(1, "#071444");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-5 * S, 0);
+    ctx.lineTo(-1 * S, -10 * S);
+    ctx.lineTo(9 * S, -9 * S);
+    ctx.lineTo(15 * S, -3 * S);
+    ctx.lineTo(15 * S, 3 * S);
+    ctx.lineTo(9 * S, 9 * S);
+    ctx.lineTo(-1 * S, 10 * S);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(110,160,255,0.5)";
+    ctx.lineWidth = 0.8 * S;
+    ctx.beginPath();
+    ctx.moveTo(-2 * S, 0);
+    ctx.lineTo(12 * S, 0);
+    ctx.stroke();
+    // horn crown
+    ctx.fillStyle = "#071444";
+    spike({ x: 6 * S, y: -8 * S }, -1.1, 8 * S, 1.6 * S);
+    spike({ x: 6 * S, y: 8 * S }, 1.1, 8 * S, 1.6 * S);
+    spike({ x: 2 * S, y: -9 * S }, -1.6, 6 * S, 1.4 * S);
+    spike({ x: 2 * S, y: 9 * S }, 1.6, 6 * S, 1.4 * S);
+
+    // twitching pedipalps
+    ctx.strokeStyle = NAVY;
+    ctx.lineWidth = 1.6 * S;
+    for (const side of [-1, 1]) {
+      const w = Math.sin(t * 7 + side) * 2 * S;
+      ctx.beginPath();
+      ctx.moveTo(13 * S, side * 5 * S);
+      ctx.quadraticCurveTo(20 * S, side * 9 * S + w, 25 * S, side * 6 * S + w);
+      ctx.stroke();
+    }
+    // hooked mandibles that open and close
+    const open = (Math.sin(t * 5) * 0.5 + 0.5) * 0.35;
+    ctx.fillStyle = "#050c30";
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(15 * S, side * 2.5 * S);
+      ctx.rotate(side * open);
+      ctx.beginPath();
+      ctx.moveTo(0, -side * 1.8 * S);
+      ctx.quadraticCurveTo(9 * S, side * 1 * S, 8 * S, side * 5 * S);
+      ctx.quadraticCurveTo(5 * S, side * 1.5 * S, 0, side * 1.8 * S);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    // eye cluster: glowing, slightly pulsing
+    ctx.fillStyle = GLOW;
+    ctx.shadowColor = GLOW;
+    ctx.shadowBlur = 14;
+    const blink = Math.sin(t * 0.9) > 0.985 ? 0.2 : 1;
+    for (const [x, y, r] of [[10.5, -2.6, 1.9], [10.5, 2.6, 1.9], [8, -5, 1.2], [8, 5, 1.2],
+                             [12.8, -1, 0.9], [12.8, 1, 0.9], [6, -2, 0.8], [6, 2, 0.8]]) {
+      ctx.beginPath();
+      ctx.ellipse(x * S, y * S, r * S, r * S * blink, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ffffff";
+    for (const [x, y] of [[10.9, -2.9], [10.9, 2.3]]) {
+      ctx.beginPath();
+      ctx.arc(x * S, y * S, 0.5 * S, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -181,7 +311,7 @@
       ctx.strokeStyle = "rgba(224,36,94,0.85)";
       ctx.beginPath();
       ctx.moveTo(l.x - sx, l.y - sy);
-      ctx.lineTo(body.x, body.y);
+      ctx.lineTo(body.x - Math.cos(body.a) * 30 * SCALE, body.y - Math.sin(body.a) * 30 * SCALE);
       ctx.stroke();
     }
     for (const v of visited) {
@@ -355,7 +485,7 @@
       const tx = target.x - scrollX, ty = target.y - scrollY;
       const dx = tx - body.x, dy = ty - body.y;
       const d = Math.hypot(dx, dy);
-      if (d < 5) {
+      if (d < 17 * SCALE) { // mouth reaches the word
         body.speed = 0;
         if (target.rect) {
           seen.add(target.key);
@@ -374,7 +504,7 @@
         while (da < -Math.PI) da += 2 * Math.PI;
         body.a += Math.max(-1, Math.min(1, da)) * dt * 7;
         const maxSpeed = mode === "tour" ? 380 : 280;
-        body.speed += (Math.min(maxSpeed, d * 3) * Math.max(0.2, Math.cos(da)) - body.speed) * Math.min(1, dt * 6);
+        body.speed += (Math.min(maxSpeed, (d - 14 * SCALE) * 3) * Math.max(0.2, Math.cos(da)) - body.speed) * Math.min(1, dt * 6);
         body.x += Math.cos(body.a) * body.speed * dt;
         body.y += Math.sin(body.a) * body.speed * dt;
       }
