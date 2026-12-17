@@ -1,6 +1,7 @@
 // Context menu + keyboard shortcut: open the run page for the current tab.
 function openRun(params) {
-  chrome.tabs.create({ url: chrome.runtime.getURL("run.html?" + new URLSearchParams(params)) });
+  // Crawling a tab: keep the user on that tab so they can watch the spider.
+  chrome.tabs.create({ url: chrome.runtime.getURL("run.html?" + new URLSearchParams(params)), active: !params.tabId });
 }
 
 chrome.runtime.onInstalled.addListener((details) => {

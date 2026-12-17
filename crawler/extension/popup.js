@@ -16,7 +16,8 @@ const $ = (id) => document.getElementById(id);
   const open = (params) => {
     const focus = $("focus").value.trim();
     if (focus) params.focus = focus;
-    chrome.tabs.create({ url: chrome.runtime.getURL("run.html?" + new URLSearchParams(params)) });
+    // Crawling a tab: stay on it so the spider can be watched.
+    chrome.tabs.create({ url: chrome.runtime.getURL("run.html?" + new URLSearchParams(params)), active: !params.tabId });
     window.close();
   };
   $("crawl").onclick = () => open({ tabId: tab.id });

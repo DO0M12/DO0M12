@@ -10,7 +10,45 @@ function step(name, state) {
     if (li.dataset.step === name) li.className = state;
   }
 }
+// ---- spider: crawls the source tab if it can, otherwise this page ----
+let spiderTab = null;
+async function showSelf() {
+  const me = await chrome.tabs.getCurrent();
+  if (me) await chrome.tabs.update(me.id, { active: true });
+}
+async function spiderCall(cmd, arg = null) {
+  try {
+    if (spiderTab != null) {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: spiderTab },
+        func: (c, a) => window.__crawlerSpider?.[c]?.(a),
+        args: [cmd, arg],
+      });
+      return r?.result;
+    }
+    return await window.__crawlerSpider?.[cmd]?.(arg);
+  } catch {
+    return undefined;
+  }
+}
+async function startSpider(tabId) {
+  if (tabId != null) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["spider.js"] });
+      spiderTab = tabId;
+      await spiderCall("start");
+      return;
+    } catch {
+      spiderTab = null; // PDF viewer or a protected page: crawl here instead
+    }
+  }
+  await showSelf();
+  window.__crawlerSpider.start();
+}
+
 function fail(msg) {
+  spiderCall("fail", msg);
+  showSelf();
   for (const li of document.querySelectorAll("#steps li.active")) li.className = "";
   $("result").innerHTML = "";
   const p = document.createElement("p");
@@ -165,13 +203,17 @@ async function createDoc(cfg, payload) {
       focus = $("focus").value.trim() || focus;
       $("source").textContent = file.name;
       step("read", "active");
+      await startSpider(null);
       source = await sourceFromBlob(file, file.name, "");
     } else if (params.get("url")) {
       $("source").textContent = params.get("url");
       step("read", "active");
+      await startSpider(null);
       source = await sourceFromUrl(params.get("url"));
     } else {
       step("read", "active");
+      await startSpider(Number(params.get("tabId")));
+      spiderCall("status", "Reading the page…");
       source = await sourceFromTab(Number(params.get("tabId")), params.get("selection") === "1");
     }
     if (source.kind === "text") {
@@ -184,12 +226,20 @@ async function createDoc(cfg, payload) {
   }
 
   step("claude", "active");
+  spiderCall("status", "Claude is reading…");
+  let lastStatus = 0;
   let result;
   try {
     const label = document.querySelector('#steps li[data-step="claude"]');
     result = await analyze({
       apiKey: cfg.apiKey, model: cfg.model, effort: cfg.effort, source, focus,
-      onProgress: (n) => { label.textContent = `Claude is analyzing it (${n.toLocaleString()} characters written)`; },
+      onProgress: (n) => {
+        label.textContent = `Claude is analyzing it (${n.toLocaleString()} characters written)`;
+        if (Date.now() - lastStatus > 700) {
+          lastStatus = Date.now();
+          spiderCall("status", `Claude is writing the report… ${n.toLocaleString()} characters`);
+        }
+      },
     });
     step("claude", "done");
   } catch (e) {
@@ -197,6 +247,7 @@ async function createDoc(cfg, payload) {
   }
 
   step("doc", "active");
+  spiderCall("status", "Writing the Google Doc…");
   try {
     const doc = await createDoc(cfg, {
       report: result.report,
@@ -212,7 +263,11 @@ async function createDoc(cfg, payload) {
     a.href = doc.url;
     a.textContent = "Open “" + doc.title + "”";
     $("result").append("Saved. ", a);
+    // Let the spider run to each key fact on the page, then open the doc.
+    await spiderCall("done", { facts: result.report.key_facts || [], docUrl: doc.url, title: doc.title });
+    await new Promise((r) => setTimeout(r, 1500));
     location.href = doc.url;
+    showSelf();
   } catch (e) {
     fail(e.message);
   }
