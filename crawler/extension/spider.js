@@ -6,12 +6,12 @@
   if (window.__crawlerSpider) return;
 
   const NAVY = "#0b1d5c";
-  const LEG = "#13277a";
+  const LEG = "#0d1d66";
   const JOINT = "#18b8d9";
   const WEB = "224,36,94";
   const BOX_COLORS = ["#e0245e", "#18b8d9", "#2f5bea"];
   const FOLLOW_LINE = 0.55;   // keep the spider at about this height on screen
-  const CRAWL_SPEED = 150;    // px/s
+  const CRAWL_SPEED = 190;    // px/s
   const TOUR_SPEED = 320;
 
   let canvas, ctx, dpr = 1, raf = 0, running = false;
@@ -91,66 +91,156 @@
   }
 
   // ---------- drawing ----------
+  let strike = 0, strikeAt = null; // front-leg stab animation
   function dot(p, r, color) {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
   }
+  function legGeometry(leg, t) {
+    const h = hipPos(leg);
+    const lift = leg.lift * 10;
+    let f = { x: leg.foot.x, y: leg.foot.y - lift * 0.3 };
+    // Front pair stabs the word it just grabbed.
+    if (strike > 0 && leg.slot === 0 && strikeAt) {
+      const s = Math.sin(Math.min(1, strike) * Math.PI);
+      f = { x: f.x + (strikeAt.x - f.x) * s * 0.85, y: f.y + (strikeAt.y - f.y) * s * 0.85 };
+    }
+    // Restless twitching while standing still.
+    if (leg.t >= 1 && body.speed < 20) {
+      f.x += Math.sin(t * 13 + leg.slot * 2.1 + leg.side) * 1.2;
+      f.y += Math.cos(t * 11 + leg.slot * 1.7) * 1.2;
+    }
+    const seg = leg.reach * 0.53;
+    const k0 = knee(h, f, seg, seg, -leg.side * leg.bend);
+    return { h, k: { x: k0.x, y: k0.y - lift }, f };
+  }
+  function taper(a, b, w0, w1) {
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), px = -Math.sin(ang), py = Math.cos(ang);
+    ctx.beginPath();
+    ctx.moveTo(a.x + px * w0, a.y + py * w0);
+    ctx.lineTo(b.x + px * w1, b.y + py * w1);
+    ctx.lineTo(b.x - px * w1, b.y - py * w1);
+    ctx.lineTo(a.x - px * w0, a.y - py * w0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Sparse spines raked back toward the foot, alternating sides.
+  function bristles(a, b, n, len) {
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.beginPath();
+    for (let i = 1; i <= n; i++) {
+      const u = (i - 0.3) / n;
+      const x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u;
+      const s = i % 2 ? 1 : -1;
+      const d = ang + s * 0.45;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(d) * len, y + Math.sin(d) * len);
+    }
+    ctx.stroke();
+  }
   function drawSpider() {
+    const t = performance.now() / 1000;
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    for (const leg of legs) {
-      const h = hipPos(leg);
-      const lift = leg.lift * 10;
-      const f = { x: leg.foot.x, y: leg.foot.y - lift * 0.3 };
-      const seg = leg.reach * 0.53;
-      const k0 = knee(h, f, seg, seg, -leg.side * leg.bend);
-      const k = { x: k0.x, y: k0.y - lift };
-      ctx.strokeStyle = LEG;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(h.x, h.y);
-      ctx.lineTo(k.x, k.y);
-      ctx.stroke();
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(k.x, k.y);
-      ctx.lineTo(f.x, f.y);
-      ctx.stroke();
-      // cyan joint markers, like the reel
-      dot({ x: (h.x + k.x) / 2, y: (h.y + k.y) / 2 }, 2.4, JOINT);
-      dot(k, 3, JOINT);
-      dot(f, 3.2, JOINT);
-    }
+    const geo = legs.map((leg) => legGeometry(leg, t));
 
-    // small capsule body, long axis along the heading
+    // soft shadow cast under the legs and body
+    ctx.save();
+    ctx.translate(7, 10);
+    ctx.fillStyle = "rgba(0,0,20,0.16)";
+    for (const { h, k, f } of geo) { taper(h, k, 2.4, 1.6); taper(k, f, 1.6, 0.4); }
+    ctx.beginPath();
+    ctx.ellipse(body.x, body.y, 14, 22, body.a - Math.PI / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    legs.forEach((leg, i) => {
+      const { h, k, f } = geo[i];
+      ctx.fillStyle = LEG;
+      taper(h, k, 2.6, 1.7);
+      taper(k, f, 1.7, 0.3); // needle-thin tip
+      ctx.strokeStyle = "rgba(10,22,80,0.9)";
+      ctx.lineWidth = 1.1;
+      bristles(h, k, 3, 7);
+      bristles(k, f, 4, 6);
+      dot({ x: (h.x + k.x) / 2, y: (h.y + k.y) / 2 }, 2.2, JOINT);
+      dot(k, 3, JOINT);
+      // tiny hooked claw at the tip
+      const fa = Math.atan2(f.y - k.y, f.x - k.x);
+      ctx.strokeStyle = LEG;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.x + Math.cos(fa + 2.2 * leg.side) * 5, f.y + Math.sin(fa + 2.2 * leg.side) * 5);
+      ctx.stroke();
+      dot(f, 2.4, JOINT);
+    });
+
+    // body: pinched waist, small head in front, darker abdomen behind
     ctx.translate(body.x, body.y);
     ctx.rotate(body.a - Math.PI / 2);
-    ctx.shadowColor = "rgba(0,0,40,0.45)";
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    const g = ctx.createLinearGradient(-8, 0, 8, 0);
-    g.addColorStop(0, "#0a1850");
-    g.addColorStop(0.45, "#2448b8");
-    g.addColorStop(1, "#071240");
+    // abdomen
+    let g = ctx.createLinearGradient(-9, 0, 9, 0);
+    g.addColorStop(0, "#050b2e");
+    g.addColorStop(0.45, "#1a3592");
+    g.addColorStop(1, "#040a28");
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.roundRect(-8, -20, 16, 40, 6);
+    ctx.roundRect(-8.5, -24, 17, 26, 8);
     ctx.fill();
-    ctx.shadowColor = "transparent";
-    ctx.strokeStyle = "#050c30";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#02061c";
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    ctx.fillStyle = "rgba(160,190,255,0.35)";
+    // red hourglass-style marking that pulses
+    ctx.fillStyle = `rgba(255,42,85,${0.55 + 0.35 * Math.sin(t * 3) ** 2})`;
     ctx.beginPath();
-    ctx.roundRect(-5, -14, 3, 24, 2);
+    ctx.moveTo(-3, -18); ctx.lineTo(3, -18); ctx.lineTo(0.8, -12); ctx.lineTo(3, -6);
+    ctx.lineTo(-3, -6); ctx.lineTo(-0.8, -12); ctx.closePath();
     ctx.fill();
-    // glowing red eye at the front (+y is the heading in this frame)
-    ctx.shadowColor = "#ff2a55";
-    ctx.shadowBlur = 10;
-    dot({ x: 0, y: 12 }, 3.6, "#ff2a55");
+    // waist
+    ctx.fillStyle = "#040a28";
+    ctx.fillRect(-3, 1, 6, 4);
+    // head
+    g = ctx.createLinearGradient(-7, 0, 7, 0);
+    g.addColorStop(0, "#050b2e");
+    g.addColorStop(0.5, "#1f3fa6");
+    g.addColorStop(1, "#040a28");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(-7, 4, 14, 14, 6);
+    ctx.fill();
+    ctx.strokeStyle = "#02061c";
+    ctx.stroke();
+    // twitching fangs
+    const open = 0.25 + 0.25 * Math.sin(t * 9) * Math.sin(t * 2.3) + (strike > 0 ? 0.5 : 0);
+    ctx.fillStyle = "#02061c";
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * 3, 17);
+      ctx.rotate(-side * open);
+      ctx.beginPath();
+      ctx.moveTo(-1.6, 0);
+      ctx.quadraticCurveTo(side * 1.5, 6, -side * 1.5, 9);
+      ctx.quadraticCurveTo(side * 0.5, 5, 1.6, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    // cluster of glowing red eyes
+    ctx.shadowColor = "#ff1744";
+    ctx.shadowBlur = 12;
+    const glow = 0.75 + 0.25 * Math.sin(t * 6);
+    ctx.globalAlpha = glow;
+    for (const [x, y, r] of [[-2.4, 13.5, 2.1], [2.4, 13.5, 2.1], [-4.6, 11, 1.3], [4.6, 11, 1.3],
+                             [-1.6, 9.5, 1], [1.6, 9.5, 1], [-5, 7.5, 0.8], [5, 7.5, 0.8]]) {
+      dot({ x, y }, r, "#ff2a55");
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    for (const [x, y] of [[-2, 14], [2.8, 14]]) dot({ x, y }, 0.6, "#ffd0da");
     ctx.restore();
   }
 
@@ -340,7 +430,9 @@
           visited.push({ x: target.x, y: target.y });
           if (visited.length > 40) visited.shift();
         }
-        pauseUntil = now + (target.label ? 900 : 150 + Math.random() * 250);
+        strike = 0.0001;
+        strikeAt = { x: tx, y: ty };
+        pauseUntil = now + (target.label ? 1000 : 300 + Math.random() * 450);
         target = null;
       } else {
         const want = Math.atan2(dy, dx);
@@ -348,7 +440,9 @@
         while (da > Math.PI) da -= 2 * Math.PI;
         while (da < -Math.PI) da += 2 * Math.PI;
         body.a += Math.max(-1, Math.min(1, da)) * dt * 5;
-        const max = mode === "tour" ? TOUR_SPEED : CRAWL_SPEED;
+        // Scuttle in bursts: sudden dashes, then a near-freeze.
+        const burst = 0.35 + 1.15 * Math.max(0, Math.sin(now / 1000 * 4.2)) ** 2;
+        const max = (mode === "tour" ? TOUR_SPEED : CRAWL_SPEED) * burst;
         body.speed += (Math.min(max, d * 3) - body.speed) * Math.min(1, dt * 5);
         body.x += Math.cos(want) * body.speed * dt;
         body.y += Math.sin(want) * body.speed * dt;
@@ -357,6 +451,10 @@
       body.speed *= 0.8;
     }
     follow();
+    if (strike > 0) {
+      strike += dt / 0.28;
+      if (strike >= 1) strike = 0;
+    }
     updateLegs(dt);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -468,5 +566,6 @@
       delete window.__crawlerSpider;
     },
   };
+  api._pos = () => ({ x: body.x, y: body.y });
   window.__crawlerSpider = api;
 })();
