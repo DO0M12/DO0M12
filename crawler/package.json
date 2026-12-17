@@ -1,0 +1,13 @@
+{
+  "name": "crawler",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Crawl any web page or document with Claude and save a titled report to Google Docs.",
+  "scripts": {
+    "build": "esbuild src/claude.js --bundle --format=esm --platform=browser --target=chrome116 --minify --outfile=extension/lib/claude.js"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "esbuild": "^0.28.2"
+  }
+}

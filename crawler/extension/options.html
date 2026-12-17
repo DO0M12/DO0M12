@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Crawler settings</title><link rel="stylesheet" href="style.css">
+<style>main{max-width:620px;margin:32px auto;padding:0 16px}</style></head>
+<body><main>
+  <h1>Crawler settings</h1>
+  <p class="muted">Everything here is stored only in this browser. See the README for how to get each value.</p>
+  <div class="card">
+    <label for="apiKey">Claude API key</label>
+    <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off">
+    <div class="muted">From console.anthropic.com → API keys.</div>
+
+    <label for="scriptUrl">Google Apps Script web app URL</label>
+    <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/…/exec">
+
+    <label for="token">Shared secret</label>
+    <input type="password" id="token" autocomplete="off">
+    <div class="muted">Must match CRAWLER_TOKEN in the Apps Script's Script Properties.</div>
+
+    <label for="model">Model</label>
+    <select id="model">
+      <option value="claude-opus-5-5">Claude Opus 5.5 (best quality)</option>
+      <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (faster, cheaper)</option>
+      <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest, cheapest)</option>
+    </select>
+
+    <label for="effort">Depth</label>
+    <select id="effort">
+      <option value="low">Quick</option>
+      <option value="medium">Standard</option>
+      <option value="high">Thorough</option>
+    </select>
+
+    <label><input type="checkbox" id="includeText"> Add the full extracted text to the end of each Google Doc</label>
+
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="save">Save</button>
+      <button id="test">Test Google connection</button>
+      <span id="status" class="muted"></span>
+    </div>
+  </div>
+</main><script src="options.js"></script></body></html>

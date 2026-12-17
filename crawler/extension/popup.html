@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>body{width:320px;padding:14px} button{width:100%;margin-top:8px}</style></head>
+<body>
+  <h1>Crawler</h1>
+  <div class="muted" id="where">Current page</div>
+  <label for="focus">What should it find? <span class="muted">(optional)</span></label>
+  <textarea id="focus" placeholder="e.g. What were total sales last quarter?"></textarea>
+  <button class="primary" id="crawl">Crawl this page</button>
+  <button id="file">Crawl a file…</button>
+  <div class="muted" id="setup" style="margin-top:10px"></div>
+  <script src="popup.js"></script>
+</body></html>

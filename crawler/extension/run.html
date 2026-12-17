@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Crawler</title><link rel="stylesheet" href="style.css">
+<style>
+main{max-width:640px;margin:40px auto;padding:0 16px}
+#drop{border:2px dashed var(--line);border-radius:12px;padding:36px;text-align:center;background:#fff;cursor:pointer}
+#drop.over{border-color:var(--accent)}
+ol#steps{padding-left:20px} ol#steps li{margin:6px 0;color:var(--muted)} ol#steps li.active{color:var(--ink);font-weight:600} ol#steps li.done{color:var(--good)}
+.big{font-size:16px}
+</style></head>
+<body><main>
+  <h1>Crawler</h1>
+  <div class="muted" id="source">Preparing…</div>
+
+  <section id="filePick" hidden style="margin-top:16px">
+    <div id="drop">Drop a PDF, text, Markdown, CSV, HTML or image file here, or click to choose one.</div>
+    <input type="file" id="fileInput" hidden accept=".pdf,.txt,.md,.csv,.html,.htm,.json,.xml,.png,.jpg,.jpeg,.gif,.webp">
+    <label for="focus">What should it find? <span class="muted">(optional)</span></label>
+    <textarea id="focus"></textarea>
+  </section>
+
+  <div class="card" style="margin-top:16px">
+    <ol id="steps">
+      <li data-step="read">Reading the source</li>
+      <li data-step="claude">Claude is analyzing it</li>
+      <li data-step="doc">Writing the Google Doc</li>
+    </ol>
+    <div id="result" class="big"></div>
+  </div>
+</main><script type="module" src="run.js"></script></body></html>
